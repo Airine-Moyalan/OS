@@ -1,0 +1,750 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Round Robin Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap">
+<style>
+/* Layout: SDG colour strip, scenario tabs, config panel, animated stage (waiting / CPU / ready queue / done), live Gantt, results, quantum comparison. */
+:root{
+  --bg:#f3f5fb; --surface:#ffffff; --surface2:#eceffa; --fg:#141a33; --muted:#566086; --line:#d9dfef;
+  --accent:#5b3df5; --accent-fg:#ffffff; --accent-soft:#e9e5ff;
+  --good:#047857; --good-soft:#d9f5e9; --warn:#b45309; --bad:#be123c;
+  --cs:#8591b3; --shadow:0 1px 2px rgba(20,26,51,.06),0 6px 20px rgba(20,26,51,.06);
+  --font-display:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif;
+  --font-body:'Figtree','Segoe UI',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d1022; --surface:#161a33; --surface2:#1e2342; --fg:#eef0ff; --muted:#9aa4cc; --line:#2b3260;
+    --accent:#9a8cff; --accent-fg:#0d1022; --accent-soft:#2a2570;
+    --good:#34d399; --good-soft:#12382f; --warn:#fbbf24; --bad:#fb7185;
+    --cs:#6b7599; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0d1022; --surface:#161a33; --surface2:#1e2342; --fg:#eef0ff; --muted:#9aa4cc; --line:#2b3260;
+  --accent:#9a8cff; --accent-fg:#0d1022; --accent-soft:#2a2570;
+  --good:#34d399; --good-soft:#12382f; --warn:#fbbf24; --bad:#fb7185;
+  --cs:#6b7599; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.28); color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.5;margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700}
+h3{font-size:16px;font-weight:650}
+p{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+
+/* SDG strip: the colours of SDG 6, 11, 12, 13 */
+.sdgstrip{height:6px;display:flex;margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)))}
+.sdgstrip i{flex:1}
+header.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;padding-top:22px}
+.brand{min-width:0}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+h1{font-size:clamp(30px,5.5vw,48px);font-weight:800;line-height:1.02;margin-top:6px}
+h1 span{background:linear-gradient(90deg,#26bde2,#5b3df5 45%,#db2777 80%,#fd9d24);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{max-width:56ch;color:var(--muted);margin-top:10px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 14px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px;min-height:40px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:4px 10px;min-height:32px;font-size:13px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow);min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+.panel-head p{color:var(--muted);font-size:13.5px}
+
+/* scenarios */
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tab{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:10px 14px;text-align:left;min-width:0;flex:1 1 220px;display:flex;flex-direction:column;gap:2px}
+.tab b{font-family:var(--font-display);font-size:15px}
+.tab small{color:var(--muted);font-size:12.5px}
+.tab[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;min-height:26px}
+.pill{font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px}
+
+/* config */
+.cfg{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:600;padding:6px 8px;white-space:nowrap}
+td{padding:6px 8px;border-top:1px solid var(--line);white-space:nowrap}
+td.num,th.num{text-align:right}
+.dot{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.dot i{width:12px;height:12px;border-radius:4px;background:var(--c);display:inline-block}
+.field{background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%;min-width:0}
+input.field.n{width:70px;text-align:right;font-family:var(--font-mono)}
+input.field.t{min-width:170px}
+.rm{border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;padding:4px 8px;border-radius:6px}
+.rm:hover{color:var(--bad)}
+.params{display:flex;flex-direction:column;gap:16px}
+.params label,.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;display:block;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{border:1px solid var(--line);background:var(--surface2);border-radius:10px;min-width:44px;min-height:40px;font-family:var(--font-mono);font-weight:700}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.hint{font-size:12.5px;color:var(--muted)}
+.ovrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* controls */
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scrub{flex:1 1 220px;display:flex;align-items:center;gap:10px;min-width:0}
+.scrub input{flex:1;min-width:0;accent-color:var(--accent)}
+.clock{font-family:var(--font-mono);font-weight:700;font-size:15px;white-space:nowrap;min-width:92px;text-align:right}
+
+/* stage */
+.stage{position:relative;margin-top:14px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"wait cpu" "queue queue" "done done"}
+.zone{border:1.5px dashed var(--line);border-radius:14px;padding:8px 12px;background:var(--surface2);min-width:0}
+.zone h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-family:var(--font-body);font-weight:700;display:flex;justify-content:space-between;gap:8px;align-items:center;min-height:22px}
+#zWait{grid-area:wait}#zCpu{grid-area:cpu;border-style:solid;border-color:var(--accent);background:var(--accent-soft)}#zQueue{grid-area:queue}#zDone{grid-area:done}
+#zCpu.busy{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+.cpustate{font-family:var(--font-mono);font-size:12px;text-transform:none;letter-spacing:0;color:var(--fg);font-weight:600;text-align:right}
+.pcard{position:absolute;left:0;top:0;width:var(--cw,112px);height:78px;border-radius:12px;background:var(--c);color:#fff;padding:8px 10px;display:flex;flex-direction:column;gap:2px;
+  transition:transform .65s cubic-bezier(.3,.9,.3,1),opacity .4s,box-shadow .3s;will-change:transform;box-shadow:0 2px 8px rgba(0,0,0,.18);overflow:hidden;z-index:2}
+.pcard .nm{font-family:var(--font-display);font-weight:800;font-size:17px;line-height:1.1;display:flex;justify-content:space-between;align-items:center}
+.pcard .tk{font-size:10.5px;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard .bar{height:6px;border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden;margin-top:3px}
+.pcard .bar b{display:block;height:100%;background:#fff;width:0}
+.pcard .st{font-family:var(--font-mono);font-size:10.5px;font-weight:600;margin-top:1px;white-space:nowrap}
+.pcard.wait{opacity:.55;filter:saturate(.7)}
+.pcard.run{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--c),0 10px 24px rgba(0,0,0,.28);z-index:4}
+.pcard.load{outline:2px dashed #fff;outline-offset:-5px;opacity:.85}
+.pcard.done{opacity:.8}
+.pcard .nxt{font-size:9px;letter-spacing:.08em;background:#fff;color:#111;border-radius:99px;padding:1px 6px;font-weight:800;display:none}
+.pcard.next .nxt{display:inline-block}
+.arrowhint{font-weight:600;text-transform:none;letter-spacing:0;font-size:12px}
+.log{margin-top:12px;display:grid;gap:4px;font-size:13px;min-height:80px;align-content:start}
+.log div{display:flex;gap:10px}
+.log div:first-child{font-weight:600}
+.log time{font-family:var(--font-mono);color:var(--muted);min-width:56px}
+.log div:not(:first-child){opacity:.7}
+
+/* gantt */
+.g-scroll{overflow-x:auto;padding:6px 0 4px}
+.g-inner{position:relative;height:92px}
+.g-block{position:absolute;top:8px;height:50px;border-radius:9px;background:var(--c);color:#fff;overflow:hidden;border-right:2px solid var(--surface);white-space:nowrap}
+.g-block .gl{padding:4px 7px;display:flex;flex-direction:column;line-height:1.15}
+.g-block .gl b{font-family:var(--font-display);font-size:15px}
+.g-block .gl small{font-family:var(--font-mono);font-size:10.5px;opacity:.9}
+.g-block.cs{background:repeating-linear-gradient(135deg,var(--cs) 0 5px,color-mix(in srgb,var(--cs) 45%,var(--surface)) 5px 10px);color:var(--fg);top:16px;height:34px}
+.g-block.cs .gl b{font-size:11px;font-family:var(--font-mono);background:var(--surface);padding:0 4px;border-radius:4px;width:max-content}
+.g-block.idle{background:transparent;border:1.5px dashed var(--line);color:var(--muted)}
+.g-tick{position:absolute;top:62px;font-family:var(--font-mono);font-size:11px;color:var(--muted);transform:translateX(-50%)}
+.g-tick::before{content:"";position:absolute;left:50%;top:-6px;height:5px;border-left:1px solid var(--muted)}
+.g-axis{position:absolute;left:0;right:0;top:58px;border-top:1px solid var(--muted)}
+.g-cursor{position:absolute;top:2px;height:62px;border-left:2px solid var(--fg);z-index:3;pointer-events:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:4px;background:var(--c,var(--cs));display:inline-block}
+.legend i.cs{background:repeating-linear-gradient(135deg,var(--cs) 0 3px,transparent 3px 6px);border:1px solid var(--cs)}
+
+/* results */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface2);min-width:0}
+.kpi .v{font-family:var(--font-display);font-weight:800;font-size:26px;line-height:1.1}
+.kpi .l{font-size:12px;color:var(--muted)}
+.kpi.k1 .v{color:#2563eb}.kpi.k2 .v{color:#059669}.kpi.k3 .v{color:#d97706}.kpi.k4 .v{color:#db2777}.kpi.k5 .v{color:#7c3aed}.kpi.k6 .v{color:#0891b2}
+:root[data-theme="dark"] .kpi.k1 .v{color:#60a5fa}:root[data-theme="dark"] .kpi.k2 .v{color:#34d399}:root[data-theme="dark"] .kpi.k3 .v{color:#fbbf24}:root[data-theme="dark"] .kpi.k4 .v{color:#f472b6}:root[data-theme="dark"] .kpi.k5 .v{color:#a78bfa}:root[data-theme="dark"] .kpi.k6 .v{color:#22d3ee}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .kpi.k1 .v{color:#60a5fa}:root:not([data-theme="light"]) .kpi.k2 .v{color:#34d399}:root:not([data-theme="light"]) .kpi.k3 .v{color:#fbbf24}:root:not([data-theme="light"]) .kpi.k4 .v{color:#f472b6}:root:not([data-theme="light"]) .kpi.k5 .v{color:#a78bfa}:root:not([data-theme="light"]) .kpi.k6 .v{color:#22d3ee}}
+td.pc{font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:right}
+tr.avg td{font-weight:700;background:var(--surface2)}
+td.best,.cmp td.best{color:var(--good);font-weight:700;background:var(--good-soft)}
+.cmp th.num,.cmp td.num{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.cmp th:first-child,.cmp td:first-child{font-family:var(--font-body)}
+.state{font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px;background:var(--surface2);color:var(--muted)}
+.state.run{background:var(--accent);color:var(--accent-fg)}.state.done{background:var(--good-soft);color:var(--good)}
+
+/* compare */
+.cmpbar{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:14px}
+.cmpbar>div{min-width:0}
+.cmpbar input.field{width:84px;text-align:right;font-family:var(--font-mono)}
+.twocol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-top:16px}
+.twocol>div{min-width:0}
+.verdict{margin-top:16px;border-radius:14px;padding:16px;background:var(--accent-soft);border:1px solid var(--accent)}
+.verdict h3{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.verdict ul{margin:10px 0 0;padding-left:20px;display:grid;gap:6px}
+.sweep .bar{display:inline-block;height:8px;border-radius:4px;background:var(--accent);vertical-align:middle;margin-left:8px;min-width:2px}
+.sweep tr.sel td{background:var(--accent-soft)}
+.sweep tr.rec td:first-child::after{content:" ★";color:var(--warn)}
+.foot{font-size:12.5px;color:var(--muted)}
+@media (max-width:760px){
+  .cfg{grid-template-columns:minmax(0,1fr)}
+  .stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"cpu" "queue" "wait" "done"}
+  .pcard{--cw:96px}
+  .panel{padding:14px}
+}
+@media (prefers-reduced-motion: reduce){.pcard{transition:none}}
+</style>
+
+<div class="sdgstrip" aria-hidden="true"><i style="background:#26bde2"></i><i style="background:#fd9d24"></i><i style="background:#bf8b2e"></i><i style="background:#3f7e44"></i></div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="eyebrow">SDG based CPU scheduling</div>
+      <h1>Round Robin <span>Lab</span></h1>
+      <p class="lede">Watch processes move from arrival to the ready queue, onto the CPU and out again. Change the quantum, the workload or the switching cost and the Gantt chart, metrics and comparison update.</p>
+    </div>
+    <button class="btn" id="themeBtn" type="button">Switch theme</button>
+  </header>
+
+  <section aria-label="Scenario">
+    <div class="tabs" id="tabs"></div>
+    <div class="pills" id="pills"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="hCfg">
+    <div class="panel-head"><h2 id="hCfg">Workload and settings</h2><p>Edit any value. Arrival and burst times are in ms.</p></div>
+    <div class="cfg">
+      <div>
+        <div class="tablewrap"><table id="procTable" aria-label="Process table"></table></div>
+        <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn sm" id="addProc" type="button">Add process</button>
+          <span class="hint" id="wlSummary"></span>
+        </div>
+      </div>
+      <div class="params">
+        <div>
+          <span class="lbl">Time quantum (ms)</span>
+          <div class="chips" id="qChips"></div>
+          <div class="ovrow" style="margin-top:8px"><label for="qNum" style="margin:0">Custom</label><input class="field n" id="qNum" type="number" min="1" max="50" step="1"></div>
+        </div>
+        <div>
+          <label for="ovNum">Context switch overhead (ms)</label>
+          <div class="ovrow"><input class="field n" id="ovNum" type="number" min="0" max="10" step="1"><span class="hint">Added whenever the CPU moves from one process to a different one. Not added before the first process or after the last.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="hSim">
+    <div class="panel-head"><h2 id="hSim">Simulation</h2><p id="simNote"></p></div>
+    <div class="controls">
+      <button class="btn" id="bReset" type="button">Reset</button>
+      <button class="btn" id="bBack" type="button">&#9666; Step</button>
+      <button class="btn primary" id="bPlay" type="button">Play</button>
+      <button class="btn" id="bFwd" type="button">Step &#9656;</button>
+      <button class="btn" id="bEnd" type="button">Run to end</button>
+      <label class="sr" for="speed" style="position:absolute;left:-9999px">Speed</label>
+      <select class="field" id="speed" style="width:auto" aria-label="Playback speed">
+        <option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
+      </select>
+      <div class="scrub"><input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Simulation time"><span class="clock" id="clock">t = 0 ms</span></div>
+    </div>
+    <div class="stage" id="stage">
+      <div class="zone" id="zWait"><h3>Not arrived yet</h3></div>
+      <div class="zone" id="zCpu"><h3>CPU <span class="cpustate" id="cpuState"></span></h3></div>
+      <div class="zone" id="zQueue"><h3>Ready queue <span class="arrowhint">front &rarr; back</span></h3></div>
+      <div class="zone" id="zDone"><h3>Completed</h3></div>
+    </div>
+    <div class="log" id="log" aria-label="Event log"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="hG">
+    <div class="panel-head"><h2 id="hG">Gantt chart</h2><p id="gNote"></p></div>
+    <div id="gantt"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="hR">
+    <div class="panel-head"><h2 id="hR">Results</h2><button class="btn sm" id="copyBtn" type="button">Copy results</button></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="tablewrap"><table id="resTable" aria-label="Per-process results"></table></div>
+    <p class="foot" style="margin-top:10px">Turnaround = completion &minus; arrival. Waiting = turnaround &minus; burst. Response = first CPU start &minus; arrival. CPU efficiency = total burst time &divide; schedule length.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="hC">
+    <div class="panel-head"><h2 id="hC">Compare time quanta</h2><p>Same workload and switching overhead, two quanta.</p></div>
+    <div class="cmpbar">
+      <div><label for="qA" class="lbl">Quantum A (ms)</label><input class="field" id="qA" type="number" min="1" max="50" step="1"></div>
+      <div><label for="qB" class="lbl">Quantum B (ms)</label><input class="field" id="qB" type="number" min="1" max="50" step="1"></div>
+      <div><label for="limit" class="lbl">Target average response (ms)</label><input class="field" id="limit" type="number" min="0" max="100" step="0.5"></div>
+    </div>
+    <div class="tablewrap"><table class="cmp" id="cmpTable" aria-label="Quantum comparison"></table></div>
+    <div class="twocol">
+      <div><h3 id="gaT" style="margin-bottom:6px"></h3><div id="gA"></div></div>
+      <div><h3 id="gbT" style="margin-bottom:6px"></h3><div id="gB"></div></div>
+    </div>
+    <div class="verdict" id="verdict" aria-live="polite"></div>
+    <h3 style="margin-top:20px">Quantum sweep</h3>
+    <p class="hint" style="margin-bottom:8px">Every quantum from 1 to 8 ms on the current workload. Bars show relative size within each column.</p>
+    <div class="tablewrap"><table class="cmp sweep" id="sweep" aria-label="Quantum sweep"></table></div>
+  </section>
+</div>
+
+<script>
+/*ENGINE_START*/
+function simulate(procs,q,ovh){
+  var n=procs.length, order=procs.map(function(p,i){return i;}).sort(function(a,b){return procs[a].at-procs[b].at||a-b;});
+  var rem=procs.map(function(p){return p.bt;}), added=procs.map(function(){return false;});
+  var first=procs.map(function(){return null;}), ct=procs.map(function(){return null;});
+  var queue=[], segs=[], t=0, last=null, done=0, switches=0, overhead=0;
+  function enq(upto){ order.forEach(function(i){ if(!added[i]&&procs[i].at<=upto+1e-9){added[i]=true;queue.push(i);} }); }
+  enq(0);
+  var guard=0;
+  while(done<n && guard++<10000){
+    if(queue.length===0){
+      var nxt=Infinity; order.forEach(function(i){ if(!added[i]&&procs[i].at<nxt) nxt=procs[i].at; });
+      segs.push({type:'idle',start:t,end:nxt,queue:[]});
+      t=nxt; last=null; enq(t); continue;
+    }
+    var p=queue.shift();
+    if(last!==null&&last!==p){
+      switches++;
+      if(ovh>0){
+        segs.push({type:'cs',from:last,to:p,start:t,end:t+ovh,queue:queue.slice()});
+        t+=ovh; overhead+=ovh; enq(t);
+      }
+    }
+    var run=Math.min(q,rem[p]);
+    segs.push({type:'run',pid:p,start:t,end:t+run,queue:queue.slice(),finish:rem[p]-run<=0});
+    if(first[p]===null) first[p]=t;
+    t+=run; rem[p]-=run; enq(t);
+    if(rem[p]>0) queue.push(p); else { ct[p]=t; done++; }
+    last=p;
+  }
+  var per=procs.map(function(p,i){
+    var tat=ct[i]-p.at, wt=tat-p.bt, rt=first[i]-p.at;
+    return {idx:i,name:p.name,task:p.task,at:p.at,bt:p.bt,first:first[i],ct:ct[i],tat:tat,wt:wt,rt:rt};
+  });
+  var busy=procs.reduce(function(s,p){return s+p.bt;},0);
+  var total=segs.length?segs[segs.length-1].end:0;
+  function avg(k){return per.reduce(function(s,p){return s+p[k];},0)/n;}
+  return {segs:segs,per:per,total:total,switches:switches,overhead:overhead,busy:busy,
+    eff:total?busy/total*100:100,avgTAT:avg('tat'),avgWT:avg('wt'),avgRT:avg('rt'),
+    maxRT:Math.max.apply(null,per.map(function(p){return p.rt;})),q:q,ovh:ovh};
+}
+/*ENGINE_END*/
+
+(function(){
+'use strict';
+var $=function(s){return document.querySelector(s);};
+var COLORS=['#2563eb','#059669','#d97706','#db2777','#7c3aed','#0891b2','#dc2626','#65a30d'];
+var SDG={6:{n:'SDG 6 Clean Water and Sanitation',bg:'#26bde2',fg:'#06202b'},11:{n:'SDG 11 Sustainable Cities and Communities',bg:'#fd9d24',fg:'#2a1700'},
+  12:{n:'SDG 12 Responsible Consumption and Production',bg:'#bf8b2e',fg:'#ffffff'},13:{n:'SDG 13 Climate Action',bg:'#3f7e44',fg:'#ffffff'}};
+var PRESETS={
+  a1:{label:'Activity 1',sub:'Municipal control centre, no switching cost',sdg:[6,11,12],q:2,ovh:0,qA:2,qB:3,limit:4,
+    procs:[['Water-quality monitoring',0,5],['Waste-collection scheduling',1,3],['Traffic-pollution analysis',2,4],['Public energy-use monitoring',3,2]]},
+  a2:{label:'Activity 2',sub:'Climate emergency centre, 1 ms switching cost',sdg:[11,13],q:2,ovh:1,qA:2,qB:4,limit:4,
+    procs:[['Flood-warning analysis',0,5],['Air-quality alert generation',1,4],['Emergency evacuation-route update',2,3],['Renewable-grid status monitoring',3,2]]},
+  custom:{label:'Custom',sub:'Your own processes and settings',sdg:[]}
+};
+var S={scn:'a1',procs:[],q:2,ovh:0,qA:2,qB:3,limit:4};
+var sim=null,t=0,playing=false,speed=1,lastTs=0,events=[],lastLogCount=-1;
+var cards=[],zoneOrg={},CW=112,CH=78,GAP=8;
+var gantt=null,gA=null,gB=null;
+var BASE=1.6; // simulated ms per real second at 1x
+
+function f2(x){return String(+(+x).toFixed(2));}
+function clampInt(v,lo,hi,d){v=parseInt(v,10);if(isNaN(v))v=d;return Math.max(lo,Math.min(hi,v));}
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
+function pname(i){return 'P'+(i+1);}
+
+/* ---------- scenarios and config ---------- */
+function loadPreset(key){
+  var p=PRESETS[key]; S.scn=key;
+  if(key!=='custom'){
+    S.procs=p.procs.map(function(r){return {task:r[0],at:r[1],bt:r[2]};});
+    S.q=p.q;S.ovh=p.ovh;S.qA=p.qA;S.qB=p.qB;S.limit=p.limit;
+  }
+  rebuildAll(true);
+}
+function markCustom(){ if(S.scn!=='custom'){S.scn='custom';renderTabs();} }
+
+function renderTabs(){
+  var tabs=$('#tabs'); tabs.innerHTML='';
+  ['a1','a2','custom'].forEach(function(k){
+    var b=el('button','tab'); b.type='button'; b.setAttribute('aria-pressed',String(S.scn===k));
+    b.appendChild(el('b',null,PRESETS[k].label)); b.appendChild(el('small',null,PRESETS[k].sub));
+    b.onclick=function(){ if(k==='custom'){S.scn='custom';renderTabs();} else loadPreset(k); };
+    tabs.appendChild(b);
+  });
+  var pills=$('#pills'); pills.innerHTML='';
+  PRESETS[S.scn].sdg.forEach(function(n){var s=el('span','pill',SDG[n].n);s.style.background=SDG[n].bg;s.style.color=SDG[n].fg;pills.appendChild(s);});
+}
+
+function renderConfig(){
+  var tb=$('#procTable'); tb.innerHTML='';
+  var h=el('thead'),hr=el('tr');
+  ['Process','Sustainability task','Arrival (ms)','Burst (ms)',''].forEach(function(x,i){var th=el('th',i>=2&&i<4?'num':null,x);hr.appendChild(th);});
+  h.appendChild(hr);tb.appendChild(h);
+  var body=el('tbody');
+  S.procs.forEach(function(p,i){
+    var tr=el('tr');
+    var c0=el('td'); var d=el('span','dot'); d.style.setProperty('--c',COLORS[i]); d.appendChild(el('i')); d.appendChild(document.createTextNode(pname(i))); c0.appendChild(d); tr.appendChild(c0);
+    var c1=el('td'); var ti=el('input','field t'); ti.type='text'; ti.value=p.task; ti.id='task'+i; ti.setAttribute('aria-label',pname(i)+' task');
+    ti.oninput=function(){p.task=ti.value;markCustom();refreshLabels();}; c1.appendChild(ti); tr.appendChild(c1);
+    [['at',0,999],['bt',1,999]].forEach(function(k){
+      var c=el('td','num'); var inp=el('input','field n'); inp.type='number'; inp.min=k[1]; inp.max=k[2]; inp.step=1; inp.value=p[k[0]]; inp.id=k[0]+i;
+      inp.setAttribute('aria-label',pname(i)+(k[0]==='at'?' arrival time':' burst time'));
+      inp.onchange=function(){p[k[0]]=clampInt(inp.value,k[1],k[2],k[1]);inp.value=p[k[0]];markCustom();rebuildAll(true);};
+      c.appendChild(inp); tr.appendChild(c);
+    });
+    var c4=el('td'); var rm=el('button','rm','×'); rm.type='button'; rm.setAttribute('aria-label','Remove '+pname(i)); rm.disabled=S.procs.length<=1;
+    rm.onclick=function(){S.procs.splice(i,1);markCustom();rebuildAll(true);}; c4.appendChild(rm); tr.appendChild(c4);
+    body.appendChild(tr);
+  });
+  tb.appendChild(body);
+  $('#addProc').disabled=S.procs.length>=8;
+  var tot=S.procs.reduce(function(s,p){return s+p.bt;},0);
+  $('#wlSummary').textContent=S.procs.length+' processes, '+tot+' ms of total CPU burst (maximum 8 processes)';
+  // quantum chips
+  var ch=$('#qChips'); ch.innerHTML='';
+  [1,2,3,4,5,6].forEach(function(q){
+    var b=el('button','chip',String(q)); b.type='button'; b.setAttribute('aria-pressed',String(S.q===q)); b.setAttribute('aria-label','Quantum '+q+' ms');
+    b.onclick=function(){S.q=q;rebuildAll(true);}; ch.appendChild(b);
+  });
+  $('#qNum').value=S.q; $('#ovNum').value=S.ovh;
+  $('#qA').value=S.qA; $('#qB').value=S.qB; $('#limit').value=S.limit;
+}
+function refreshLabels(){ /* task text edited: update cards and tables without restarting */
+  S.procs.forEach(function(p,i){ if(sim&&sim.per[i]) sim.per[i].task=p.task; if(cards[i]) cards[i].querySelector('.tk').textContent=p.task; });
+  renderResults();
+}
+
+/* ---------- state at time t ---------- */
+function stateAt(s,tt){
+  var n=s.per.length, seg=null, E=1e-9;
+  for(var k=0;k<s.segs.length;k++){var g=s.segs[k]; if(tt>=g.start-E&&tt<g.end-E){seg=g;break;}}
+  var rem=s.per.map(function(p){return p.bt;});
+  s.segs.forEach(function(g){ if(g.type==='run') rem[g.pid]-=Math.max(0,Math.min(tt,g.end)-g.start); });
+  var status=[],queue=[],run=null,load=null;
+  var doneList=[];
+  s.per.forEach(function(p,i){ if(p.ct<=tt+E){ status[i]='done'; rem[i]=0; doneList.push(i);} });
+  doneList.sort(function(a,b){return s.per[a].ct-s.per[b].ct||a-b;});
+  if(seg){
+    if(seg.type==='run'){run=seg.pid;}
+    if(seg.type==='cs'){load=seg.to;}
+    seg.queue.forEach(function(i){ if(status[i]!=='done') queue.push(i); });
+    var extra=[]; s.per.forEach(function(p,i){ if(status[i]!=='done'&&i!==run&&i!==load&&queue.indexOf(i)<0&&p.at<=tt+E) extra.push(i); });
+    extra.sort(function(a,b){return s.per[a].at-s.per[b].at||a-b;}); queue=queue.concat(extra);
+  }
+  s.per.forEach(function(p,i){
+    if(status[i]==='done') return;
+    if(i===run) status[i]='run'; else if(i===load) status[i]='load'; else if(queue.indexOf(i)>=0) status[i]='ready'; else status[i]='wait';
+  });
+  return {seg:seg,rem:rem.map(function(x){return Math.max(0,x);}),status:status,queue:queue,run:run,load:load,done:doneList};
+}
+
+/* ---------- stage ---------- */
+function buildCards(){
+  var stage=$('#stage'); cards.forEach(function(c){c.remove();}); cards=[];
+  S.procs.forEach(function(p,i){
+    var c=el('div','pcard wait'); c.style.setProperty('--c',COLORS[i]);
+    var nm=el('div','nm'); nm.appendChild(el('span',null,pname(i))); nm.appendChild(el('span','nxt','NEXT')); c.appendChild(nm);
+    c.appendChild(el('div','tk',p.task));
+    var bar=el('div','bar'); bar.appendChild(el('b')); c.appendChild(bar);
+    c.appendChild(el('div','st',''));
+    stage.appendChild(c); cards.push(c);
+  });
+  sizeZones();
+}
+function sizeZones(){
+  CW=window.innerWidth<=760?96:112;
+  $('#stage').style.setProperty('--cw',CW+'px');
+  var n=S.procs.length;
+  ['zWait','zQueue','zDone'].forEach(function(id){
+    var z=$('#'+id), inner=Math.max(CW,z.clientWidth-24), per=Math.max(1,Math.floor((inner+GAP)/(CW+GAP)));
+    z.style.minHeight=(34+Math.ceil(Math.max(1,n)/per)*(CH+GAP)+4)+'px'; z._per=per;
+  });
+  $('#zCpu').style.minHeight=(34+CH+GAP+4)+'px';
+  measure();
+}
+function measure(){
+  var sr=$('#stage').getBoundingClientRect();
+  ['zWait','zCpu','zQueue','zDone'].forEach(function(id){
+    var r=$('#'+id).getBoundingClientRect(); zoneOrg[id]={x:r.left-sr.left+12,y:r.top-sr.top+34,per:$('#'+id)._per||1,w:r.width};
+  });
+}
+function place(card,zone,idx){
+  var o=zoneOrg[zone], per=o.per||1;
+  var x=o.x+(idx%per)*(CW+GAP), y=o.y+Math.floor(idx/per)*(CH+GAP);
+  if(zone==='zCpu'){x=o.x+Math.max(0,(o.w-24-CW)/2);}
+  card.style.transform='translate('+x+'px,'+y+'px)';
+}
+function updateStage(tt){
+  var st=stateAt(sim,tt), seg=st.seg;
+  var waitList=[]; sim.per.forEach(function(p,i){ if(st.status[i]==='wait') waitList.push(i); });
+  waitList.sort(function(a,b){return sim.per[a].at-sim.per[b].at||a-b;});
+  waitList.forEach(function(i,k){place(cards[i],'zWait',k);});
+  st.queue.forEach(function(i,k){place(cards[i],'zQueue',k);});
+  st.done.forEach(function(i,k){place(cards[i],'zDone',k);});
+  var cpuIdx=st.run!=null?st.run:st.load;
+  if(cpuIdx!=null) place(cards[cpuIdx],'zCpu',0);
+  sim.per.forEach(function(p,i){
+    var c=cards[i], s=st.status[i];
+    c.className='pcard '+s+(st.queue[0]===i?' next':'');
+    c.querySelector('.bar b').style.width=((p.bt-st.rem[i])/p.bt*100)+'%';
+    var txt;
+    if(s==='wait') txt='arrives t='+p.at;
+    else if(s==='done') txt='done  CT '+p.ct;
+    else if(s==='load') txt='loading… '+Math.ceil(st.rem[i]-1e-9)+' ms left';
+    else txt=(s==='run'?'running  ':'')+Math.ceil(st.rem[i]-1e-9)+' ms left';
+    var stEl=c.querySelector('.st'); if(stEl.textContent!==txt) stEl.textContent=txt;
+  });
+  var cpu=$('#cpuState'), zc=$('#zCpu'), msg;
+  var finished=tt>=sim.total-1e-9;
+  if(finished) msg='All done at t = '+f2(sim.total)+' ms';
+  else if(seg&&seg.type==='run') msg=pname(seg.pid)+'  slice '+f2(tt-seg.start)+' / '+f2(seg.end-seg.start)+' ms';
+  else if(seg&&seg.type==='cs') msg='Context switch '+pname(seg.from)+' → '+pname(seg.to)+'  '+f2(tt-seg.start)+' / '+f2(seg.end-seg.start)+' ms';
+  else msg='Idle, waiting for next arrival';
+  cpu.textContent=msg; zc.classList.toggle('busy',!!seg&&seg.type==='run'&&!finished);
+  return st;
+}
+
+/* ---------- events log ---------- */
+function buildEvents(){
+  var ev=[], P=sim.per;
+  P.forEach(function(p,i){ev.push({t:p.at,pri:1,text:pname(i)+' arrives ('+p.task+'), joins the ready queue'});});
+  sim.segs.forEach(function(g){
+    if(g.type==='run'){
+      var p=P[g.pid];
+      ev.push({t:g.start,pri:3,text:pname(g.pid)+' dispatched for '+f2(g.end-g.start)+' ms'});
+      if(g.finish) ev.push({t:g.end,pri:0,text:pname(g.pid)+' completed. TAT '+p.tat+', WT '+p.wt});
+      else ev.push({t:g.end,pri:0,text:pname(g.pid)+' used its quantum, moves to the back of the queue'});
+    } else if(g.type==='cs'){
+      ev.push({t:g.start,pri:2,text:'Context switch '+pname(g.from)+' → '+pname(g.to)+' ('+f2(g.end-g.start)+' ms overhead)'});
+    } else ev.push({t:g.start,pri:2,text:'CPU idle until t = '+f2(g.end)});
+  });
+  ev.sort(function(a,b){return a.t-b.t||a.pri-b.pri;});
+  events=ev; lastLogCount=-1;
+}
+function updateLog(tt){
+  var vis=events.filter(function(e){return e.t<=tt+1e-9;});
+  if(vis.length===lastLogCount) return; lastLogCount=vis.length;
+  var box=$('#log'); box.innerHTML='';
+  vis.slice(-7).reverse().forEach(function(e){var d=el('div'); d.appendChild(el('time',null,'t = '+f2(e.t))); d.appendChild(el('span',null,e.text)); box.appendChild(d);});
+  if(!vis.length) box.appendChild(el('div',null,'Press Play to start the simulation.'));
+}
+
+/* ---------- gantt ---------- */
+function buildGantt(host,s,live){
+  host.innerHTML='';
+  var sc=el('div','g-scroll'), inner=el('div','g-inner');
+  var W=Math.max(host.clientWidth||600,260), px=Math.max(live?30:24,(W-36)/Math.max(1,s.total));
+  inner.style.width=(s.total*px+30)+'px';
+  var blocks=[];
+  s.segs.forEach(function(g){
+    var len=g.end-g.start, b=el('div','g-block '+g.type); b.style.left=(g.start*px)+'px';
+    var lab=el('div','gl'); lab.style.width=(len*px)+'px';
+    if(g.type==='run'){b.style.setProperty('--c',COLORS[g.pid]); var nm=el('b',null,pname(g.pid)); lab.appendChild(nm); if(len*px>=40) lab.appendChild(el('small',null,f2(g.start)+'–'+f2(g.end)));}
+    else if(g.type==='cs'){lab.appendChild(el('b',null,'CS'));}
+    else {lab.appendChild(el('small',null,'idle'));}
+    b.appendChild(lab); inner.appendChild(b); blocks.push({el:b,g:g});
+  });
+  inner.appendChild(el('div','g-axis'));
+  var step=px>=22?1:(px>=11?2:5);
+  for(var k=0;k<=s.total+1e-9;k+=step){var tk=el('span','g-tick',f2(k)); tk.style.left=(k*px)+'px'; inner.appendChild(tk);}
+  if(Math.abs(s.total%step)>1e-9){var te=el('span','g-tick',f2(s.total)); te.style.left=(s.total*px)+'px'; inner.appendChild(te);}
+  var cur=null; if(live){cur=el('div','g-cursor'); inner.appendChild(cur);}
+  sc.appendChild(inner); host.appendChild(sc);
+  var api={update:function(tt){
+    blocks.forEach(function(b){ var vis=Math.max(0,Math.min(tt,b.g.end)-b.g.start); b.el.style.width=(vis*px)+'px'; b.el.style.visibility=vis>0?'visible':'hidden'; });
+    if(cur) cur.style.left=(Math.min(tt,s.total)*px)+'px';
+  }};
+  api.update(live?0:s.total);
+  return api;
+}
+function renderLegend(){
+  var lg=$('#legend'); lg.innerHTML='';
+  S.procs.forEach(function(p,i){var s=el('span'); s.style.setProperty('--c',COLORS[i]); s.appendChild(el('i')); s.appendChild(document.createTextNode(pname(i)+'  '+p.task)); lg.appendChild(s);});
+  var c=el('span'); c.appendChild(el('i','cs')); c.appendChild(document.createTextNode('Context switch ('+S.ovh+' ms)')); lg.appendChild(c);
+}
+
+/* ---------- results ---------- */
+function renderResults(){
+  if(!sim) return;
+  var k=$('#kpis'); k.innerHTML='';
+  var items=[['k1',f2(sim.avgTAT)+' ms','Average turnaround time'],['k2',f2(sim.avgWT)+' ms','Average waiting time'],['k3',f2(sim.avgRT)+' ms','Average response time'],
+    ['k4',String(sim.switches),'Context switches'],['k5',f2(sim.overhead)+' ms','Total switching overhead'],['k6',f2(sim.eff)+'%','CPU efficiency']];
+  items.forEach(function(it){var d=el('div','kpi '+it[0]); d.appendChild(el('div','v',it[1])); d.appendChild(el('div','l',it[2])); k.appendChild(d);});
+  var tb=$('#resTable'); tb.innerHTML='';
+  var h=el('thead'),hr=el('tr');
+  ['Process','Task','Arrival','Burst','First start','Completion','Turnaround','Waiting','Response','Now'].forEach(function(x,i){hr.appendChild(el('th',i>=2&&i<9?'num':null,x));});
+  h.appendChild(hr); tb.appendChild(h);
+  var body=el('tbody'); body.id='resBody';
+  sim.per.forEach(function(p,i){
+    var tr=el('tr'); var c0=el('td'); var d=el('span','dot'); d.style.setProperty('--c',COLORS[i]); d.appendChild(el('i')); d.appendChild(document.createTextNode(pname(i))); c0.appendChild(d); tr.appendChild(c0);
+    tr.appendChild(el('td',null,p.task));
+    [p.at,p.bt,p.first,p.ct,p.tat,p.wt,p.rt].forEach(function(v){tr.appendChild(el('td','pc',f2(v)));});
+    var cs=el('td'); cs.appendChild(el('span','state','')); tr.appendChild(cs); body.appendChild(tr);
+  });
+  var av=el('tr','avg'); av.appendChild(el('td',null,'Average')); av.appendChild(el('td'));
+  [null,null,null,null,sim.avgTAT,sim.avgWT,sim.avgRT].forEach(function(v){av.appendChild(el('td','pc',v==null?'':f2(v)));}); av.appendChild(el('td'));
+  body.appendChild(av); tb.appendChild(body);
+  $('#gNote').textContent='Schedule length '+f2(sim.total)+' ms with quantum '+S.q+' ms'+(S.ovh?' and '+S.ovh+' ms switching cost':'');
+  $('#simNote').textContent='Quantum '+S.q+' ms'+(S.ovh?', context switch '+S.ovh+' ms':', no switching overhead');
+}
+function updateNow(st){
+  var rows=document.querySelectorAll('#resBody tr:not(.avg)');
+  rows.forEach(function(tr,i){
+    var s=tr.querySelector('.state'); if(!s) return; var v=st.status[i];
+    var label={wait:'Not arrived',ready:'Waiting',run:'Running',load:'Loading',done:'Finished'}[v];
+    s.textContent=label; s.className='state'+(v==='run'?' run':(v==='done'?' done':''));
+  });
+}
+
+/* ---------- compare ---------- */
+var CROWS=[['Average turnaround time (ms)','avgTAT',1],['Average waiting time (ms)','avgWT',1],['Average response time (ms)','avgRT',1],['Longest response time (ms)','maxRT',1],
+  ['Context switches','switches',1],['Total switching overhead (ms)','overhead',1],['CPU efficiency (%)','eff',-1],['Schedule length (ms)','total',1]];
+function renderCompare(){
+  var a=simulate(S.procs,S.qA,S.ovh), b=simulate(S.procs,S.qB,S.ovh);
+  var tb=$('#cmpTable'); tb.innerHTML='';
+  var h=el('thead'),hr=el('tr'); ['Measure','q = '+S.qA+' ms','q = '+S.qB+' ms','Difference (B − A)'].forEach(function(x,i){hr.appendChild(el('th',i?'num':null,x));}); h.appendChild(hr); tb.appendChild(h);
+  var body=el('tbody');
+  CROWS.forEach(function(r){
+    var tr=el('tr'); tr.appendChild(el('td',null,r[0]));
+    var va=a[r[1]], vb=b[r[1]], bestA=false,bestB=false;
+    if(Math.abs(va-vb)>1e-9){ if(r[2]===1){bestA=va<vb;bestB=vb<va;} else {bestA=va>vb;bestB=vb>va;} }
+    var ca=el('td','num'+(bestA?' best':''),f2(va)), cb=el('td','num'+(bestB?' best':''),f2(vb));
+    var d=vb-va; var cd=el('td','num',(d>0?'+':'')+f2(d));
+    tr.appendChild(ca);tr.appendChild(cb);tr.appendChild(cd); body.appendChild(tr);
+  });
+  tb.appendChild(body);
+  $('#gaT').textContent='Gantt chart, q = '+S.qA+' ms'; $('#gbT').textContent='Gantt chart, q = '+S.qB+' ms';
+  gA=buildGantt($('#gA'),a,false); gB=buildGantt($('#gB'),b,false);
+  renderVerdict(a,b);
+  renderSweep();
+}
+function pickBetter(a,b,limit){
+  var okA=a.avgRT<=limit+1e-9, okB=b.avgRT<=limit+1e-9, pick, branch;
+  if(okA!==okB){pick=okA?a:b;branch='only';}
+  else if(!okA&&!okB){pick=a.avgRT<=b.avgRT?a:b;branch='none';}
+  else { var ca=[a.switches,a.avgWT,a.q],cb=[b.switches,b.avgWT,b.q]; var A=false;
+    for(var i=0;i<3;i++){ if(Math.abs(ca[i]-cb[i])>1e-9){A=ca[i]<cb[i];break;} if(i===2)A=true; }
+    pick=A?a:b;branch='both'; }
+  return {pick:pick,branch:branch,okA:okA,okB:okB};
+}
+function renderVerdict(a,b){
+  var v=$('#verdict'); v.innerHTML='';
+  var r=pickBetter(a,b,S.limit), p=r.pick, o=(p===a)?b:a;
+  var hd=el('h3'); hd.appendChild(el('span',null,'Recommended time quantum: '+p.q+' ms'));
+  var go=el('button','btn sm primary','Run q = '+p.q+' ms in the simulator'); go.type='button'; go.onclick=function(){S.q=p.q;rebuildAll(true);window.scrollTo({top:$('#hSim').getBoundingClientRect().top+window.scrollY-20,behavior:'smooth'});};
+  hd.appendChild(go); v.appendChild(hd);
+  var ul=el('ul');
+  function li(t){ul.appendChild(el('li',null,t));}
+  li('Response: q = '+a.q+' ms averages '+f2(a.avgRT)+' ms (longest '+f2(a.maxRT)+' ms) and q = '+b.q+' ms averages '+f2(b.avgRT)+' ms (longest '+f2(b.maxRT)+' ms). Target is '+f2(S.limit)+' ms or less: q = '+a.q+' ms '+(r.okA?'meets':'misses')+' it, q = '+b.q+' ms '+(r.okB?'meets':'misses')+' it.');
+  li('Waiting and turnaround: q = '+p.q+' ms gives average waiting '+f2(p.avgWT)+' ms and turnaround '+f2(p.avgTAT)+' ms, against '+f2(o.avgWT)+' ms and '+f2(o.avgTAT)+' ms for q = '+o.q+' ms.');
+  li('Switching: q = '+p.q+' ms needs '+p.switches+' context switches'+(S.ovh?' ('+f2(p.overhead)+' ms of overhead, '+f2(p.eff)+'% CPU efficiency)':'')+'; q = '+o.q+' ms needs '+o.switches+(S.ovh?' ('+f2(o.overhead)+' ms of overhead, '+f2(o.eff)+'% efficiency)':'')+'.');
+  var why={only:'It is the only one of the two that keeps average response within the target. Raise the target above and the larger quantum may win on overhead.',
+    none:'Neither quantum meets the response target, so the one with the lower average response is recommended.',
+    both:'Both meet the response target, so the choice goes to the quantum with fewer context switches, then lower average waiting time.'}[r.branch];
+  li(why);
+  v.appendChild(ul);
+}
+function renderSweep(){
+  var rows=[]; for(var q=1;q<=8;q++) rows.push(simulate(S.procs,q,S.ovh));
+  var maxWT=Math.max.apply(null,rows.map(function(r){return r.avgWT;})), maxRT=Math.max.apply(null,rows.map(function(r){return r.avgRT;})), maxSW=Math.max.apply(null,rows.map(function(r){return r.switches;}))||1;
+  var tb=$('#sweep'); tb.innerHTML='';
+  var h=el('thead'),hr=el('tr'); ['Quantum (ms)','Avg waiting','Avg response','Context switches','Overhead (ms)','CPU efficiency','Length (ms)'].forEach(function(x,i){hr.appendChild(el('th',i?'num':null,x));}); h.appendChild(hr); tb.appendChild(h);
+  var body=el('tbody'), rec=pickBetter(simulate(S.procs,S.qA,S.ovh),simulate(S.procs,S.qB,S.ovh),S.limit).pick.q;
+  rows.forEach(function(r){
+    var tr=el('tr'); if(r.q===S.qA||r.q===S.qB) tr.className='sel'; if(r.q===rec) tr.className+=' rec';
+    tr.appendChild(el('td',null,String(r.q)));
+    function bar(val,max,txt){var c=el('td','num',txt); var b=el('span','bar'); b.style.width=Math.max(2,val/max*60)+'px'; c.appendChild(b); return c;}
+    tr.appendChild(bar(r.avgWT,maxWT,f2(r.avgWT))); tr.appendChild(bar(r.avgRT,maxRT,f2(r.avgRT))); tr.appendChild(bar(r.switches,maxSW,String(r.switches)));
+    tr.appendChild(el('td','num',f2(r.overhead))); tr.appendChild(el('td','num',f2(r.eff)+'%')); tr.appendChild(el('td','num',f2(r.total)));
+    body.appendChild(tr);
+  });
+  tb.appendChild(body);
+}
+
+/* ---------- playback ---------- */
+function boundaries(){
+  var s={0:1}; sim.segs.forEach(function(g){s[g.start]=1;s[g.end]=1;}); sim.per.forEach(function(p){s[p.at]=1;});
+  return Object.keys(s).map(Number).sort(function(a,b){return a-b;});
+}
+function setT(v,keepPlay){
+  t=Math.max(0,Math.min(sim.total,v));
+  if(!keepPlay&&playing) setPlaying(false);
+  render();
+}
+function setPlaying(on){
+  playing=on; $('#bPlay').textContent=on?'Pause':(t>=sim.total-1e-9?'Replay':'Play'); lastTs=0;
+  if(on) requestAnimationFrame(tick);
+}
+function tick(ts){
+  if(!playing) return;
+  if(!lastTs) lastTs=ts; var dt=(ts-lastTs)/1000; lastTs=ts;
+  t=Math.min(sim.total,t+dt*BASE*speed);
+  render();
+  if(t>=sim.total-1e-9){setPlaying(false);return;}
+  requestAnimationFrame(tick);
+}
+function render(){
+  var st=updateStage(t); updateLog(t); updateNow(st);
+  if(gantt) gantt.update(t);
+  $('#scrub').value=t; $('#clock').textContent='t = '+f2(t)+' ms';
+  if(!playing) $('#bPlay').textContent=t>=sim.total-1e-9?'Replay':(t>0?'Resume':'Play');
+}
+
+/* ---------- build ---------- */
+function rebuildAll(resetToEnd){
+  S.q=clampInt(S.q,1,50,2); S.ovh=clampInt(S.ovh,0,10,0);
+  S.procs.forEach(function(p,i){p.name=pname(i);});
+  sim=simulate(S.procs,S.q,S.ovh);
+  playing=false;
+  renderTabs(); renderConfig(); buildCards(); buildEvents(); renderLegend(); renderResults();
+  $('#scrub').max=sim.total;
+  gantt=buildGantt($('#gantt'),sim,true);
+  renderCompare();
+  t=resetToEnd?sim.total:0;
+  render();
+}
+
+/* ---------- wiring ---------- */
+$('#bPlay').onclick=function(){
+  if(playing){setPlaying(false);return;}
+  if(t>=sim.total-1e-9) t=0;
+  setPlaying(true);
+};
+$('#bReset').onclick=function(){setT(0);};
+$('#bEnd').onclick=function(){setT(sim.total);};
+$('#bFwd').onclick=function(){var b=boundaries(),nx=b.filter(function(x){return x>t+1e-6;})[0]; setT(nx==null?sim.total:nx);};
+$('#bBack').onclick=function(){var b=boundaries().filter(function(x){return x<t-1e-6;}); setT(b.length?b[b.length-1]:0);};
+$('#speed').onchange=function(e){speed=parseFloat(e.target.value)||1;};
+$('#scrub').oninput=function(e){setT(parseFloat(e.target.value));};
+$('#qNum').onchange=function(e){S.q=clampInt(e.target.value,1,50,2);rebuildAll(true);};
+$('#ovNum').onchange=function(e){S.ovh=clampInt(e.target.value,0,10,0);markCustom();rebuildAll(true);};
+$('#addProc').onclick=function(){
+  if(S.procs.length>=8) return; var last=S.procs[S.procs.length-1];
+  S.procs.push({task:'New task',at:last?last.at+1:0,bt:3}); markCustom(); rebuildAll(true);
+};
+$('#qA').onchange=function(e){S.qA=clampInt(e.target.value,1,50,2);renderConfigCompareOnly();};
+$('#qB').onchange=function(e){S.qB=clampInt(e.target.value,1,50,3);renderConfigCompareOnly();};
+$('#limit').onchange=function(e){var v=parseFloat(e.target.value);S.limit=isNaN(v)?4:Math.max(0,v);renderConfigCompareOnly();};
+function renderConfigCompareOnly(){ $('#qA').value=S.qA;$('#qB').value=S.qB;$('#limit').value=S.limit; renderCompare(); }
+$('#themeBtn').onclick=function(){
+  var root=document.documentElement, cur=root.getAttribute('data-theme');
+  if(!cur) cur=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  root.setAttribute('data-theme',cur==='dark'?'light':'dark');
+};
+$('#copyBtn').onclick=function(){
+  var lines=['Process\tArrival\tBurst\tCompletion\tTurnaround\tWaiting\tResponse'];
+  sim.per.forEach(function(p){lines.push([pname(p.idx),p.at,p.bt,p.ct,p.tat,p.wt,p.rt].join('\t'));});
+  lines.push('Average TAT\t'+f2(sim.avgTAT)+'\tAverage WT\t'+f2(sim.avgWT)+'\tAverage RT\t'+f2(sim.avgRT));
+  lines.push('Context switches\t'+sim.switches+'\tOverhead\t'+f2(sim.overhead)+' ms\tCPU efficiency\t'+f2(sim.eff)+'%');
+  var txt=lines.join('\n'), b=$('#copyBtn');
+  function done(m){b.textContent=m;setTimeout(function(){b.textContent='Copy results';},1600);}
+  try{ navigator.clipboard.writeText(txt).then(function(){done('Copied');},function(){done('Copy not allowed here');}); }catch(e){done('Copy not allowed here');}
+};
+var rt=null;
+window.addEventListener('resize',function(){
+  clearTimeout(rt); rt=setTimeout(function(){
+    sizeZones(); gantt=buildGantt($('#gantt'),sim,true); gantt.update(t); renderCompare(); render();
+  },150);
+});
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){sizeZones();render();});
+loadPreset('a1');
+})();
+</script>
+
+</body></html>
